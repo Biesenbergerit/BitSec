@@ -1,0 +1,190 @@
+<Window x:Class="BiesenbergerIT.EndpointSicherheitscheck.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:conv="clr-namespace:BiesenbergerIT.EndpointSicherheitscheck.Converters"
+        mc:Ignorable="d"
+        Title="BiesenbergerIT Endpoint Sicherheitscheck"
+        Height="760"
+        MinHeight="680"
+        Width="1180"
+        MinWidth="1040"
+        WindowStartupLocation="CenterScreen"
+        Background="#F4F7F8"
+        FontFamily="Segoe UI">
+    <Window.Resources>
+        <conv:SeverityBrushConverter x:Key="SeverityBrushConverter" />
+
+        <Style x:Key="PrimaryButton" TargetType="Button">
+            <Setter Property="Height" Value="42" />
+            <Setter Property="MinWidth" Value="150" />
+            <Setter Property="Padding" Value="18,0" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="#1F5F74" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="7">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#26748D" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Background" Value="#AAB6BC" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+            <Setter Property="Background" Value="#E2EBEF" />
+            <Setter Property="Foreground" Value="#1D3039" />
+            <Setter Property="MinWidth" Value="145" />
+        </Style>
+
+        <Style TargetType="DataGrid">
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="#D8E1E6" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="RowHeaderWidth" Value="0" />
+            <Setter Property="GridLinesVisibility" Value="Horizontal" />
+            <Setter Property="HorizontalGridLinesBrush" Value="#E6ECEF" />
+            <Setter Property="CanUserAddRows" Value="False" />
+            <Setter Property="CanUserDeleteRows" Value="False" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="AutoGenerateColumns" Value="False" />
+            <Setter Property="HeadersVisibility" Value="Column" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="170" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#18242C">
+            <Grid Margin="34,24">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border Width="86" Height="86" Background="White" CornerRadius="8" Padding="8" VerticalAlignment="Top">
+                    <Image Source="Assets/biesenbergerit-logo.png" Stretch="Uniform" />
+                </Border>
+
+                <StackPanel Grid.Column="1" Margin="22,0,30,0" VerticalAlignment="Top">
+                    <TextBlock Text="BiesenbergerIT" Foreground="#B9CDD6" FontSize="14" FontWeight="SemiBold" />
+                    <TextBlock Text="Endpoint Sicherheitscheck" Foreground="White" FontSize="34" FontWeight="Bold" Margin="0,5,0,4" />
+                    <TextBlock Text="Einmalige lokale Zustandsprüfung nach Installation von Datto RMM, Datto AV und Datto EDR."
+                               Foreground="#DCE8EC"
+                               FontSize="15"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                    <Ellipse x:Name="ResultLight" Width="18" Height="18" Fill="#81919A" Margin="0,6,10,0" />
+                    <StackPanel>
+                        <TextBlock Text="Ergebnis" Foreground="#B9CDD6" FontSize="12" />
+                        <TextBlock x:Name="ResultText" Text="Bereit" Foreground="White" FontSize="24" FontWeight="Bold" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="1" Background="White" BorderBrush="#D8E1E6" BorderThickness="0,0,0,1">
+            <Grid Margin="34,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="StartButton" Style="{StaticResource PrimaryButton}" Content="Prüfung starten" Click="StartButton_Click" />
+
+                <StackPanel Grid.Column="1" Margin="22,0">
+                    <TextBlock x:Name="ProgressText" Text="Bereit zur Prüfung." Foreground="#44545E" FontSize="13" Margin="0,0,0,6" />
+                    <ProgressBar x:Name="ScanProgressBar" Height="9" Minimum="0" Maximum="100" Value="0" Foreground="#1F7A68" Background="#E3EBEF" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button x:Name="ExportJsonButton" Style="{StaticResource SecondaryButton}" Content="JSON exportieren" Click="ExportJsonButton_Click" IsEnabled="False" Margin="0,0,8,0" />
+                    <Button x:Name="ExportCsvButton" Style="{StaticResource SecondaryButton}" Content="CSV exportieren" Click="ExportCsvButton_Click" IsEnabled="False" Margin="0,0,8,0" />
+                    <Button x:Name="ExportHtmlButton" Style="{StaticResource SecondaryButton}" Content="HTML Bericht exportieren" Click="ExportHtmlButton_Click" IsEnabled="False" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="34,24,34,18">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <UniformGrid Grid.Row="0" Columns="4" Margin="0,0,0,16">
+                <Border Background="White" BorderBrush="#D8E1E6" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,10,0">
+                    <StackPanel>
+                        <TextBlock Text="Risikowert" Foreground="#657883" FontSize="12" FontWeight="SemiBold" />
+                        <TextBlock x:Name="RiskScoreText" Text="0 / 100" Foreground="#18242C" FontSize="28" FontWeight="Bold" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Background="White" BorderBrush="#D8E1E6" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,10,0">
+                    <StackPanel>
+                        <TextBlock Text="Kritisch" Foreground="#657883" FontSize="12" FontWeight="SemiBold" />
+                        <TextBlock x:Name="CriticalCountText" Text="0" Foreground="#BE312D" FontSize="28" FontWeight="Bold" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Background="White" BorderBrush="#D8E1E6" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,10,0">
+                    <StackPanel>
+                        <TextBlock Text="Warnungen" Foreground="#657883" FontSize="12" FontWeight="SemiBold" />
+                        <TextBlock x:Name="WarningCountText" Text="0" Foreground="#B07000" FontSize="28" FontWeight="Bold" Margin="0,4,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Background="White" BorderBrush="#D8E1E6" BorderThickness="1" CornerRadius="8" Padding="18">
+                    <StackPanel>
+                        <TextBlock Text="Berichtspfad" Foreground="#657883" FontSize="12" FontWeight="SemiBold" />
+                        <TextBlock Text="C:\ProgramData\BiesenbergerIT\EndpointSicherheitscheck" Foreground="#18242C" FontSize="13" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <DataGrid x:Name="FindingsGrid" Grid.Row="1">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Bereich" Binding="{Binding Bereich}" Width="190" />
+                    <DataGridTemplateColumn Header="Schweregrad" Width="120">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Border Background="{Binding Schweregrad, Converter={StaticResource SeverityBrushConverter}}" CornerRadius="12" Padding="8,4" HorizontalAlignment="Left">
+                                    <TextBlock Text="{Binding Schweregrad}" Foreground="White" FontWeight="SemiBold" FontSize="12" />
+                                </Border>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                    <DataGridTextColumn Header="Beschreibung" Binding="{Binding Beschreibung}" Width="2*" />
+                    <DataGridTextColumn Header="Empfehlung" Binding="{Binding Empfehlung}" Width="2*" />
+                    <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="2*" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Grid>
+
+        <Border Grid.Row="3" Background="#EDF3F5" BorderBrush="#D8E1E6" BorderThickness="0,1,0,0">
+            <TextBlock Margin="34,10" Foreground="#516570" FontSize="12"
+                       Text="Hinweis: Diese Anwendung führt keine Löschaktionen, Registry-Änderungen, Netzwerkänderungen, Credential-Abfragen oder externe Datenübertragungen aus." />
+        </Border>
+    </Grid>
+</Window>

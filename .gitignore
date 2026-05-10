@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+.vscode/
+dist/
+*.user
+*.suo
+*.rsuser
+*.nupkg
+TestResults/
