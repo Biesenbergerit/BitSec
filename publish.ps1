@@ -2,9 +2,22 @@ $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dist = Join-Path $projectRoot "dist"
+$fallbackDist = Join-Path $projectRoot "dist-neu"
 $intermediate = Join-Path $env:TEMP "BiesenbergerIT.EndpointSicherheitscheck.obj"
+$usingFallback = $false
 
 if (Test-Path -LiteralPath $dist) {
+    try {
+        Remove-Item -LiteralPath $dist -Recurse -Force
+    }
+    catch {
+        $usingFallback = $true
+        $dist = $fallbackDist
+        Write-Host "Die alte EXE ist gesperrt. Es wird nach dist-neu gebaut." -ForegroundColor Yellow
+    }
+}
+
+if ($usingFallback -and (Test-Path -LiteralPath $dist)) {
     Remove-Item -LiteralPath $dist -Recurse -Force
 }
 

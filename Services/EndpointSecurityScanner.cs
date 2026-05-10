@@ -111,29 +111,41 @@ public sealed class EndpointSecurityScanner
             .DistinctBy(service => service.Name)
             .ToList();
 
-        if (matches.Count > 0)
-        {
-            var stopped = matches.Where(service => !IsRunning(service.Status)).ToList();
-            if (stopped.Count > 0)
-            {
-                Add(report, area, Severity.Kritisch,
-                    $"{area} ist vorhanden, aber nicht gestartet.",
-                    "Dienststatus in Datto RMM und in der lokalen Diensteverwaltung prüfen.",
-                    string.Join("; ", stopped.Select(FormatService)));
-                return;
-            }
-
-            Add(report, area, Severity.Ok,
-                $"{area} ist vorhanden und gestartet.",
-                "Keine Maßnahme erforderlich.",
-                string.Join("; ", matches.Select(FormatService)));
-            return;
-        }
-
         var processMatches = processes
             .Where(process => ContainsAny($"{process.ProcessName} {process.Path}", patterns))
             .DistinctBy(process => process.Id)
             .ToList();
+
+        if (matches.Count > 0)
+        {
+            var running = matches.Where(service => IsRunning(service.Status)).ToList();
+            var stopped = matches.Where(service => !IsRunning(service.Status)).ToList();
+            if (running.Count > 0)
+            {
+                Add(report, area, Severity.Ok,
+                    $"{area} ist vorhanden und gestartet.",
+                    "Keine Maßnahme erforderlich.",
+                    string.Join("; ", running.Select(FormatService)));
+                return;
+            }
+
+            if (processMatches.Count > 0)
+            {
+                Add(report, area, Severity.Ok,
+                    $"{area} wurde über den laufenden Endpoint-Protection-Prozess erkannt.",
+                    "Keine Maßnahme erforderlich. Nicht gestartete Secondary- oder Hilfsdienste werden nicht als kritisch bewertet, solange der Schutzprozess läuft.",
+                    string.Join("; ",
+                        processMatches.Select(process => $"{process.ProcessName} (PID {process.Id})")
+                            .Concat(stopped.Select(service => $"nicht gestarteter Hilfseintrag: {FormatService(service)}"))));
+                return;
+            }
+
+            Add(report, area, Severity.Kritisch,
+                $"{area} ist vorhanden, aber nicht gestartet.",
+                "Dienststatus in Datto RMM und in der lokalen Diensteverwaltung prüfen.",
+                string.Join("; ", stopped.Select(FormatService)));
+            return;
+        }
 
         if (processMatches.Count > 0)
         {
