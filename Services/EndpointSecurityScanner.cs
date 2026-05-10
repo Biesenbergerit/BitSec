@@ -38,17 +38,27 @@ public sealed class EndpointSecurityScanner
     {
         progress?.Report(new ScanProgress(percent, "Datto-Dienste werden geprüft..."));
         var services = await _powerShell.RunJsonArrayAsync<ServiceInfo>(
-            "$ProgressPreference='SilentlyContinue'; Get-Service | Select-Object @{n='Name';e={$_.Name}}, @{n='DisplayName';e={$_.DisplayName}}, @{n='Status';e={$_.Status.ToString()}} | ConvertTo-Json -Depth 3 -Compress");
+            "$ProgressPreference='SilentlyContinue'; Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Select-Object Name, DisplayName, @{n='Status';e={$_.State}}, PathName | ConvertTo-Json -Depth 3 -Compress");
 
         AddServiceFinding(report, services, "Datto RMM Dienst", new[]
         {
             "datto rmm", "datto remote monitoring", "aem agent", "aemagent", "cagservice", "centrastage", "centra stage"
         });
 
-        AddServiceFinding(report, services, "Datto AV Dienst", new[]
+        var dattoAvProcesses = await _powerShell.RunJsonArrayAsync<ProcessInfo>(
+            """
+            $ProgressPreference='SilentlyContinue'
+            Get-Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProcessName -match 'endpointprotection|dattoav' } |
+            Select-Object ProcessName, Id, @{n='Path';e={try { $_.Path } catch { $null }}} |
+            ConvertTo-Json -Depth 3 -Compress
+            """);
+
+        AddServiceOrProcessFinding(report, services, dattoAvProcesses, "Datto AV Dienst", new[]
         {
-            "datto av", "datto endpoint security", "endpoint security by datto", "emsisoft", "datto antivirus"
-        });
+            "datto av", "datto endpoint security", "endpoint security by datto", "emsisoft", "datto antivirus",
+            "endpointprotection", "endpoint protection service", "dattoav"
+        }, includePath: true);
 
         AddServiceFinding(report, services, "Datto EDR Dienst", new[]
         {
@@ -56,10 +66,10 @@ public sealed class EndpointSecurityScanner
         });
     }
 
-    private static void AddServiceFinding(SecurityReport report, IReadOnlyList<ServiceInfo> services, string area, string[] patterns)
+    private static void AddServiceFinding(SecurityReport report, IReadOnlyList<ServiceInfo> services, string area, string[] patterns, bool includePath = false)
     {
         var matches = services
-            .Where(service => ContainsAny($"{service.Name} {service.DisplayName}", patterns))
+            .Where(service => ContainsAny(ServiceSearchText(service, includePath), patterns))
             .DistinctBy(service => service.Name)
             .ToList();
 
@@ -86,6 +96,58 @@ public sealed class EndpointSecurityScanner
             $"{area} ist vorhanden und gestartet.",
             "Keine Maßnahme erforderlich.",
             string.Join("; ", matches.Select(FormatService)));
+    }
+
+    private static void AddServiceOrProcessFinding(
+        SecurityReport report,
+        IReadOnlyList<ServiceInfo> services,
+        IReadOnlyList<ProcessInfo> processes,
+        string area,
+        string[] patterns,
+        bool includePath)
+    {
+        var matches = services
+            .Where(service => ContainsAny(ServiceSearchText(service, includePath), patterns))
+            .DistinctBy(service => service.Name)
+            .ToList();
+
+        if (matches.Count > 0)
+        {
+            var stopped = matches.Where(service => !IsRunning(service.Status)).ToList();
+            if (stopped.Count > 0)
+            {
+                Add(report, area, Severity.Kritisch,
+                    $"{area} ist vorhanden, aber nicht gestartet.",
+                    "Dienststatus in Datto RMM und in der lokalen Diensteverwaltung prüfen.",
+                    string.Join("; ", stopped.Select(FormatService)));
+                return;
+            }
+
+            Add(report, area, Severity.Ok,
+                $"{area} ist vorhanden und gestartet.",
+                "Keine Maßnahme erforderlich.",
+                string.Join("; ", matches.Select(FormatService)));
+            return;
+        }
+
+        var processMatches = processes
+            .Where(process => ContainsAny($"{process.ProcessName} {process.Path}", patterns))
+            .DistinctBy(process => process.Id)
+            .ToList();
+
+        if (processMatches.Count > 0)
+        {
+            Add(report, area, Severity.Ok,
+                $"{area} wurde über den laufenden Endpoint-Protection-Prozess erkannt.",
+                "Keine Maßnahme erforderlich. Falls Datto künftig einen abweichenden Dienstnamen nutzt, die Erkennung entsprechend ergänzen.",
+                string.Join("; ", processMatches.Select(process => $"{process.ProcessName} (PID {process.Id})")));
+            return;
+        }
+
+        Add(report, area, Severity.Kritisch,
+            $"{area} wurde nicht gefunden.",
+            "Installation und Mandantenzuordnung prüfen. Falls der Dienst anders benannt ist, die Erkennung im Code um den Dienstnamen ergänzen.",
+            "Keine passenden Dienste oder Endpoint-Protection-Prozesse gefunden.");
     }
 
     private async Task CheckDefenderAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
@@ -683,7 +745,15 @@ public sealed class EndpointSecurityScanner
 
     private static string FormatService(ServiceInfo service)
     {
-        return $"{service.DisplayName ?? service.Name} ({service.Name}, {service.Status})";
+        var path = string.IsNullOrWhiteSpace(service.PathName) ? string.Empty : $", {service.PathName}";
+        return $"{service.DisplayName ?? service.Name} ({service.Name}, {service.Status}{path})";
+    }
+
+    private static string ServiceSearchText(ServiceInfo service, bool includePath)
+    {
+        return includePath
+            ? $"{service.Name} {service.DisplayName} {service.PathName}"
+            : $"{service.Name} {service.DisplayName}";
     }
 
     private static DateTime? TryParseDate(string? value)
@@ -733,6 +803,14 @@ public sealed class EndpointSecurityScanner
         public string? Name { get; set; }
         public string? DisplayName { get; set; }
         public string? Status { get; set; }
+        public string? PathName { get; set; }
+    }
+
+    private sealed class ProcessInfo
+    {
+        public string? ProcessName { get; set; }
+        public int Id { get; set; }
+        public string? Path { get; set; }
     }
 
     private sealed class DefenderInfo

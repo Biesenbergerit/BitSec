@@ -113,3 +113,5 @@ Der Build ist self-contained. Auf dem Zielclient muss daher keine separate .NET 
 ## Hinweise zu Datto Diensten
 
 Die Erkennung sucht nach üblichen Dienstnamen und Anzeigenamen rund um Datto RMM, Datto AV und Datto EDR. Falls ein Mandant oder eine Produktversion abweichende Dienstnamen nutzt, können die Suchmuster in `Services\EndpointSecurityScanner.cs` erweitert werden.
+
+Für Datto AV wird zusätzlich `endpointprotection` / `Endpoint Protection Service` sowie der Pfadbestandteil `dattoav` berücksichtigt. Wenn kein klassischer Windows-Dienst sichtbar ist, aber der Endpoint-Protection-Prozess läuft, wird Datto AV als aktiv erkannt.
