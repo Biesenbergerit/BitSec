@@ -128,6 +128,33 @@ dist\BiesenbergerIT.EndpointSicherheitscheck.exe
 
 Der Build ist self-contained. Auf dem Zielclient muss daher keine separate .NET Runtime installiert sein.
 
+## GitHub Actions Build
+
+Der Workflow unter `.github\workflows\build-exe.yml` baut die EXE automatisch:
+
+- bei jedem Push auf `main`
+- bei Pull Requests auf `main`
+- manuell über **GitHub > Actions > Build Windows EXE > Run workflow**
+
+Die fertige EXE findest du nach einem erfolgreichen Lauf hier:
+
+1. GitHub Repository öffnen
+2. **Actions** anklicken
+3. Workflow **Build Windows EXE** öffnen
+4. neuesten erfolgreichen Lauf öffnen
+5. unten bei **Artifacts** die Datei **BiesenbergerIT.EndpointSicherheitscheck-win-x64** herunterladen
+
+Zusätzlich wird eine Datei `SHA256SUMS.txt` erzeugt, mit der die EXE geprüft werden kann.
+
+Für einen dauerhaften Download als GitHub Release kann ein Versionstag erstellt werden:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+GitHub erstellt dann automatisch einen Release mit EXE und SHA256-Prüfsumme.
+
 ## Hinweise zu Datto Diensten
 
 Die Erkennung sucht nach üblichen Dienstnamen und Anzeigenamen rund um Datto RMM, Datto AV und Datto EDR. Falls ein Mandant oder eine Produktversion abweichende Dienstnamen nutzt, können die Suchmuster in `Services\EndpointSecurityScanner.cs` erweitert werden.
