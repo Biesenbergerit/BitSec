@@ -53,6 +53,7 @@ Jeder Fund enthält:
 - Datto AV Dienst vorhanden und gestartet
 - Datto EDR Dienst vorhanden und gestartet
 - Windows Defender Status
+- Windows Defender Fund- und Manipulationsereignisse der letzten 14 Tage
 - Windows Firewall Status
 - Windows Update Status
 - Lokale Administratoren
@@ -60,11 +61,18 @@ Jeder Fund enthält:
 - RDP Status
 - SMB Freigaben
 - Offene Listening Ports
+- Aktive externe TCP-Verbindungen mit Prozesszuordnung
+- Verdächtige laufende Prozesse nach Pfad, Signatur und Kommandozeile
 - Verdächtige Autostarts
 - Verdächtige geplante Aufgaben
+- WMI Persistenz
+- Registry Persistenz über Winlogon, IFEO Debugger und AppInit_DLLs
 - Installierte Fernwartungstools wie AnyDesk, TeamViewer, RustDesk, Chrome Remote Desktop und ScreenConnect/ConnectWise Control
 - DNS Server Konfiguration
+- Hosts-Datei und Proxy-Konfiguration
 - BitLocker Status
+- Neue Dienstinstallationen der letzten 14 Tage
+- Ransomware-Indikatoren wie Schattenkopie-/Backup-Löschbefehle und typische Notizdateien
 - Fehlgeschlagene Logins der letzten 7 Tage
 - Verdächtige PowerShell Ereignisse der letzten 7 Tage
 
