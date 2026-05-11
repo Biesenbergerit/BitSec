@@ -125,7 +125,8 @@
                 <StackPanel Grid.Column="2" Orientation="Horizontal">
                     <Button x:Name="ExportJsonButton" Style="{StaticResource SecondaryButton}" Content="JSON exportieren" Click="ExportJsonButton_Click" IsEnabled="False" Margin="0,0,8,0" />
                     <Button x:Name="ExportCsvButton" Style="{StaticResource SecondaryButton}" Content="CSV exportieren" Click="ExportCsvButton_Click" IsEnabled="False" Margin="0,0,8,0" />
-                    <Button x:Name="ExportHtmlButton" Style="{StaticResource SecondaryButton}" Content="HTML Bericht exportieren" Click="ExportHtmlButton_Click" IsEnabled="False" />
+                    <Button x:Name="ExportHtmlButton" Style="{StaticResource SecondaryButton}" Content="HTML exportieren" Click="ExportHtmlButton_Click" IsEnabled="False" Margin="0,0,8,0" />
+                    <Button x:Name="OpenHtmlButton" Style="{StaticResource SecondaryButton}" Content="HTML öffnen" Click="OpenHtmlButton_Click" IsEnabled="False" />
                 </StackPanel>
             </Grid>
         </Border>

@@ -29,7 +29,8 @@ Die Anwendung ersetzt kein Antivirus, kein EDR und kein Patchmanagement. Sie pr�
 5. Bericht bei Bedarf exportieren:
    - **JSON exportieren**
    - **CSV exportieren**
-   - **HTML Bericht exportieren**
+   - **HTML exportieren**
+   - **HTML öffnen**
 
 ## Bewertung
 
@@ -52,8 +53,10 @@ Jeder Fund enthält:
 - Datto RMM Dienst vorhanden und gestartet
 - Datto AV Dienst vorhanden und gestartet
 - Datto EDR Dienst vorhanden und gestartet
+- Datto Gesundheitsstatus über Dienste, Prozesse, Signaturen und Dateizeitpunkte
 - Windows Defender Status
 - Windows Defender Fund- und Manipulationsereignisse der letzten 14 Tage
+- Windows Schutzfunktionen wie UAC, SmartScreen, PowerShell Script Block Logging, Controlled Folder Access, PUA Protection und Tamper Protection
 - Windows Firewall Status
 - Windows Update Status
 - Lokale Administratoren
@@ -63,17 +66,24 @@ Jeder Fund enthält:
 - Offene Listening Ports
 - Aktive externe TCP-Verbindungen mit Prozesszuordnung
 - Verdächtige laufende Prozesse nach Pfad, Signatur und Kommandozeile
+- Signaturprüfung und SHA256-Hashes für auffällige Dienste, Autostarts und geplante Aufgaben
 - Verdächtige Autostarts
 - Verdächtige geplante Aufgaben
 - WMI Persistenz
 - Registry Persistenz über Winlogon, IFEO Debugger und AppInit_DLLs
-- Installierte Fernwartungstools wie AnyDesk, TeamViewer, RustDesk, Chrome Remote Desktop und ScreenConnect/ConnectWise Control
+- Kürzlich installierte Programme der letzten 30 Tage
+- Browser-Erweiterungen für Chrome und Edge
+- Installierte Fernwartungstools wie AnyDesk, TeamViewer, RustDesk, Chrome Remote Desktop, ScreenConnect/ConnectWise Control, Splashtop, Supremo, AeroAdmin, UltraViewer, MeshCentral, DWAgent, VNC, Radmin, Remote Utilities, Parsec, LogMeIn und GoToAssist
 - DNS Server Konfiguration
 - Hosts-Datei und Proxy-Konfiguration
 - BitLocker Status
+- Änderungs-Timeline der letzten 14 Tage
 - Neue Dienstinstallationen der letzten 14 Tage
+- Eventlog-Löschspuren der letzten 14 Tage
 - Ransomware-Indikatoren wie Schattenkopie-/Backup-Löschbefehle und typische Notizdateien
+- Neue ausführbare oder skriptfähige Dateien in typischen Risikopfaden
 - Fehlgeschlagene Logins der letzten 7 Tage
+- Verdächtige LOLBins Aktivität
 - Verdächtige PowerShell Ereignisse der letzten 7 Tage
 
 ## Berichte

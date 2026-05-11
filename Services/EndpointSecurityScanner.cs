@@ -12,30 +12,39 @@ public sealed class EndpointSecurityScanner
     {
         var report = new SecurityReport();
 
-        await CheckDattoServicesAsync(report, progress, 4);
-        await CheckDefenderAsync(report, progress, 8);
+        await CheckDattoServicesAsync(report, progress, 3);
+        await CheckDattoHealthAsync(report, progress, 6);
+        await CheckDefenderAsync(report, progress, 9);
         await CheckDefenderEventsAsync(report, progress, 12);
-        await CheckFirewallAsync(report, progress, 16);
-        await CheckWindowsUpdateAsync(report, progress, 20);
+        await CheckWindowsProtectionFeaturesAsync(report, progress, 15);
+        await CheckFirewallAsync(report, progress, 18);
+        await CheckWindowsUpdateAsync(report, progress, 21);
         await CheckLocalAdminsAsync(report, progress, 24);
-        await CheckLocalUsersAsync(report, progress, 28);
-        await CheckRdpAsync(report, progress, 32);
-        await CheckSmbSharesAsync(report, progress, 36);
-        await CheckListeningPortsAsync(report, progress, 40);
-        await CheckActiveConnectionsAsync(report, progress, 44);
-        await CheckSuspiciousProcessesAsync(report, progress, 50);
-        await CheckAutostartsAsync(report, progress, 56);
-        await CheckScheduledTasksAsync(report, progress, 62);
-        await CheckWmiPersistenceAsync(report, progress, 68);
-        await CheckRegistryPersistenceAsync(report, progress, 74);
-        await CheckRemoteToolsAsync(report, progress, 78);
-        await CheckDnsAsync(report, progress, 82);
-        await CheckHostsAndProxyAsync(report, progress, 86);
-        await CheckBitLockerAsync(report, progress, 90);
-        await CheckServiceInstallEventsAsync(report, progress, 92);
+        await CheckLocalUsersAsync(report, progress, 27);
+        await CheckRdpAsync(report, progress, 30);
+        await CheckSmbSharesAsync(report, progress, 33);
+        await CheckListeningPortsAsync(report, progress, 36);
+        await CheckActiveConnectionsAsync(report, progress, 40);
+        await CheckSuspiciousProcessesAsync(report, progress, 44);
+        await CheckPersistenceSignaturesAndHashesAsync(report, progress, 48);
+        await CheckAutostartsAsync(report, progress, 52);
+        await CheckScheduledTasksAsync(report, progress, 56);
+        await CheckWmiPersistenceAsync(report, progress, 60);
+        await CheckRegistryPersistenceAsync(report, progress, 64);
+        await CheckRecentInstalledProgramsAsync(report, progress, 68);
+        await CheckBrowserExtensionsAsync(report, progress, 72);
+        await CheckRemoteToolsAsync(report, progress, 76);
+        await CheckDnsAsync(report, progress, 79);
+        await CheckHostsAndProxyAsync(report, progress, 82);
+        await CheckBitLockerAsync(report, progress, 85);
+        await CheckChangeTimelineAsync(report, progress, 88);
+        await CheckServiceInstallEventsAsync(report, progress, 90);
+        await CheckEventLogClearingAsync(report, progress, 92);
         await CheckRansomwareIndicatorsAsync(report, progress, 94);
-        await CheckFailedLoginsAsync(report, progress, 96);
-        await CheckPowerShellEventsAsync(report, progress, 98);
+        await CheckRecentSuspiciousFilesAsync(report, progress, 96);
+        await CheckFailedLoginsAsync(report, progress, 97);
+        await CheckLolbinActivityAsync(report, progress, 98);
+        await CheckPowerShellEventsAsync(report, progress, 99);
 
         CalculateRisk(report);
         progress?.Report(new ScanProgress(100, "Prüfung abgeschlossen."));
@@ -72,6 +81,87 @@ public sealed class EndpointSecurityScanner
         {
             "datto edr", "datto endpoint detection", "infocyte", "datto detection", "datto response"
         });
+    }
+
+    private async Task CheckDattoHealthAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
+    {
+        progress?.Report(new ScanProgress(percent, "Datto Gesundheitsstatus wird geprüft..."));
+        var health = await _powerShell.RunJsonArrayAsync<DattoHealthInfo>(
+            """
+            $ProgressPreference='SilentlyContinue'
+            $patterns = 'datto|centrastage|cagservice|aemagent|endpointprotection|dattoav|infocyte'
+            $items = @()
+            Get-CimInstance Win32_Service -ErrorAction SilentlyContinue |
+                Where-Object { "$($_.Name) $($_.DisplayName) $($_.PathName)" -match $patterns } |
+                ForEach-Object {
+                    $path = $null
+                    if ($_.PathName) {
+                        $raw = [Environment]::ExpandEnvironmentVariables($_.PathName.Trim())
+                        if ($raw.StartsWith('"')) { $path = ($raw -replace '^"([^"]+)".*','$1') } else { $path = ($raw -split '\s+',2)[0] }
+                    }
+                    $lastWrite = $null
+                    $sigStatus = $null
+                    if ($path -and (Test-Path -LiteralPath $path)) {
+                        $file = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+                        if ($file) { $lastWrite = $file.LastWriteTime.ToString('s') }
+                        $sig = Get-AuthenticodeSignature -FilePath $path -ErrorAction SilentlyContinue
+                        if ($sig) { $sigStatus = $sig.Status.ToString() }
+                    }
+                    $items += [pscustomobject]@{
+                        Type='Dienst'
+                        Name=$_.Name
+                        DisplayName=$_.DisplayName
+                        Status=$_.State
+                        Path=$path
+                        LastWrite=$lastWrite
+                        SignatureStatus=$sigStatus
+                    }
+                }
+            Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+                Where-Object { "$($_.Name) $($_.ExecutablePath) $($_.CommandLine)" -match $patterns } |
+                ForEach-Object {
+                    $path = $_.ExecutablePath
+                    $lastWrite = $null
+                    $sigStatus = $null
+                    if ($path -and (Test-Path -LiteralPath $path)) {
+                        $file = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+                        if ($file) { $lastWrite = $file.LastWriteTime.ToString('s') }
+                        $sig = Get-AuthenticodeSignature -FilePath $path -ErrorAction SilentlyContinue
+                        if ($sig) { $sigStatus = $sig.Status.ToString() }
+                    }
+                    $items += [pscustomobject]@{
+                        Type='Prozess'
+                        Name=$_.Name
+                        DisplayName=[string]$_.ProcessId
+                        Status='Running'
+                        Path=$path
+                        LastWrite=$lastWrite
+                        SignatureStatus=$sigStatus
+                    }
+                }
+            $items | Sort-Object Type, Name -Unique | ConvertTo-Json -Depth 4 -Compress
+            """,
+            TimeSpan.FromSeconds(45));
+
+        if (health.Count == 0)
+        {
+            Add(report, "Datto Gesundheitsstatus", Severity.Warnung,
+                "Keine Datto-bezogenen Dienste oder Prozesse für die Gesundheitsprüfung gefunden.",
+                "Datto RMM, AV und EDR Installation sowie Agent-Kommunikation prüfen.",
+                "Suchmuster: datto, centrastage, cagservice, aemagent, endpointprotection, dattoav, infocyte.");
+            return;
+        }
+
+        var invalidSignatures = health
+            .Where(item => !string.IsNullOrWhiteSpace(item.SignatureStatus) && !item.SignatureStatus.Equals("Valid", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var runningItems = health.Where(item => item.Status?.Equals("Running", StringComparison.OrdinalIgnoreCase) == true).ToList();
+        var severity = invalidSignatures.Count > 0 ? Severity.Warnung : runningItems.Count == 0 ? Severity.Warnung : Severity.Ok;
+
+        Add(report, "Datto Gesundheitsstatus", severity,
+            severity == Severity.Ok ? "Datto-bezogene Dienste und Prozesse wurden erkannt." : "Datto Gesundheitsdaten enthalten Auffälligkeiten.",
+            severity == Severity.Ok ? "Keine Maßnahme erforderlich." : "Datto Portal, Agent-Kommunikation und Datei-Signaturen prüfen.",
+            Truncate(string.Join("; ", health.Select(item => $"{item.Type}: {item.Name} ({item.Status}), Signatur: {item.SignatureStatus}, geändert: {item.LastWrite}, {item.Path}")), 1000));
     }
 
     private static void AddServiceFinding(SecurityReport report, IReadOnlyList<ServiceInfo> services, string area, string[] patterns, bool includePath = false)
@@ -246,6 +336,58 @@ public sealed class EndpointSecurityScanner
             severity == Severity.Ok ? "Keine Defender Fund- oder Manipulationsereignisse in den letzten 14 Tagen gefunden." : $"{events.Count} relevante Defender Ereignisse in den letzten 14 Tagen gefunden.",
             severity == Severity.Ok ? "Keine Maßnahme erforderlich." : "Ereignisse mit Datto AV/EDR abgleichen und betroffene Dateien/Benutzer prüfen.",
             string.Join("; ", events.Samples ?? Array.Empty<string>()));
+    }
+
+    private async Task CheckWindowsProtectionFeaturesAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
+    {
+        progress?.Report(new ScanProgress(percent, "Windows Schutzfunktionen werden geprüft..."));
+        var features = await _powerShell.RunJsonArrayAsync<ProtectionFeatureInfo>(
+            """
+            $ProgressPreference='SilentlyContinue'
+            $items = @()
+            $uac = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction SilentlyContinue).EnableLUA
+            $items += [pscustomobject]@{Name='UAC'; Status=if ($uac -eq 1) {'Aktiv'} else {'Deaktiviert'}; Severity=if ($uac -eq 1) {'OK'} else {'Kritisch'}; Details='EnableLUA=' + $uac}
+            $smartScreen = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -Name SmartScreenEnabled -ErrorAction SilentlyContinue).SmartScreenEnabled
+            if (-not $smartScreen) { $smartScreen = (Get-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -Name SmartScreenEnabled -ErrorAction SilentlyContinue).SmartScreenEnabled }
+            $items += [pscustomobject]@{Name='SmartScreen'; Status=if ($smartScreen -and $smartScreen -ne 'Off') {'Aktiv/konfiguriert'} else {'Nicht aktiv oder nicht gesetzt'}; Severity=if ($smartScreen -eq 'Off') {'Warnung'} else {'OK'}; Details='SmartScreenEnabled=' + $smartScreen}
+            $scriptBlock = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging' -Name EnableScriptBlockLogging -ErrorAction SilentlyContinue).EnableScriptBlockLogging
+            $items += [pscustomobject]@{Name='PowerShell Script Block Logging'; Status=if ($scriptBlock -eq 1) {'Aktiv'} else {'Nicht aktiviert'}; Severity=if ($scriptBlock -eq 1) {'OK'} else {'Warnung'}; Details='EnableScriptBlockLogging=' + $scriptBlock}
+            if (Get-Command Get-MpPreference -ErrorAction SilentlyContinue) {
+                $pref = Get-MpPreference -ErrorAction SilentlyContinue
+                if ($pref) {
+                    $cfa = $pref.EnableControlledFolderAccess
+                    $cfaText = [string]$cfa
+                    $items += [pscustomobject]@{Name='Controlled Folder Access'; Status=$cfaText; Severity=if ($cfaText -eq 'Enabled') {'OK'} else {'Warnung'}; Details='EnableControlledFolderAccess=' + $cfaText}
+                    $pua = $pref.PUAProtection
+                    $puaText = [string]$pua
+                    $items += [pscustomobject]@{Name='PUA Protection'; Status=$puaText; Severity=if ($puaText -eq 'Enabled' -or $pua -eq 1) {'OK'} else {'Warnung'}; Details='PUAProtection=' + $puaText}
+                }
+            }
+            if (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue) {
+                $mp = Get-MpComputerStatus -ErrorAction SilentlyContinue
+                if ($mp -and ($mp.PSObject.Properties.Name -contains 'IsTamperProtected')) {
+                    $items += [pscustomobject]@{Name='Defender Tamper Protection'; Status=if ($mp.IsTamperProtected) {'Aktiv'} else {'Nicht aktiv'}; Severity=if ($mp.IsTamperProtected) {'OK'} else {'Warnung'}; Details='IsTamperProtected=' + $mp.IsTamperProtected}
+                }
+            }
+            $items | ConvertTo-Json -Depth 4 -Compress
+            """,
+            TimeSpan.FromSeconds(35));
+
+        if (features.Count == 0)
+        {
+            Add(report, "Windows Schutzfunktionen", Severity.Warnung,
+                "Windows Schutzfunktionen konnten nicht ausgelesen werden.",
+                "UAC, SmartScreen, PowerShell Logging und Defender Schutzoptionen manuell prüfen.",
+                "Keine Daten erhalten.");
+            return;
+        }
+
+        var critical = features.Any(feature => feature.Severity?.Equals("Kritisch", StringComparison.OrdinalIgnoreCase) == true);
+        var warning = features.Any(feature => feature.Severity?.Equals("Warnung", StringComparison.OrdinalIgnoreCase) == true);
+        Add(report, "Windows Schutzfunktionen", critical ? Severity.Kritisch : warning ? Severity.Warnung : Severity.Ok,
+            critical ? "Eine wichtige Windows Schutzfunktion ist deaktiviert." : warning ? "Einige Windows Schutzfunktionen sind nicht aktiv oder nicht erzwungen." : "Wichtige Windows Schutzfunktionen wirken aktiv.",
+            critical || warning ? "Konfiguration prüfen und Schutzfunktionen nach Möglichkeit aktivieren." : "Keine Maßnahme erforderlich.",
+            Truncate(string.Join("; ", features.Select(feature => $"{feature.Name}: {feature.Status} ({feature.Details})")), 900));
     }
 
     private async Task CheckFirewallAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
@@ -621,6 +763,82 @@ public sealed class EndpointSecurityScanner
             Truncate(string.Join("; ", processes.Select(process => $"{process.Name} PID {process.ProcessId}: {process.Reason}, {process.Path}, Signatur: {process.SignatureStatus}")), 1000));
     }
 
+    private async Task CheckPersistenceSignaturesAndHashesAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
+    {
+        progress?.Report(new ScanProgress(percent, "Signaturen und Hashes von Persistenzpunkten werden geprüft..."));
+        var items = await _powerShell.RunJsonArrayAsync<FileIndicatorInfo>(
+            """
+            $ProgressPreference='SilentlyContinue'
+            function Resolve-ExecutablePath([string]$command) {
+                if ([string]::IsNullOrWhiteSpace($command)) { return $null }
+                $expanded = [Environment]::ExpandEnvironmentVariables($command.Trim())
+                if ($expanded.StartsWith('"')) { return ($expanded -replace '^"([^"]+)".*','$1') }
+                return (($expanded -split '\s+',2)[0]).Trim('"')
+            }
+            function Add-FileIndicator($source, $name, $command) {
+                $path = Resolve-ExecutablePath $command
+                if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+                $sig = Get-AuthenticodeSignature -FilePath $path -ErrorAction SilentlyContinue
+                $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $path -ErrorAction SilentlyContinue
+                $writable = $path -match '\\AppData\\|\\Temp\\|\\Downloads\\|\\Users\\Public\\|\\ProgramData\\'
+                $badSig = $sig -and $sig.Status.ToString() -ne 'Valid'
+                if ($writable -or $badSig) {
+                    $reason = @()
+                    if ($writable) { $reason += 'benutzer-/temporärer Pfad' }
+                    if ($badSig) { $reason += 'keine gültige Signatur' }
+                    [pscustomobject]@{
+                        Source=$source
+                        Name=$name
+                        Path=$path
+                        SignatureStatus=if ($sig) { $sig.Status.ToString() } else { $null }
+                        Signer=if ($sig -and $sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { $null }
+                        Sha256=if ($hash) { $hash.Hash } else { $null }
+                        Reason=($reason -join ', ')
+                    }
+                }
+            }
+            $results = @()
+            Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | ForEach-Object {
+                $results += Add-FileIndicator 'Dienst' $_.Name $_.PathName
+            }
+            $runKeys = @(
+                'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run',
+                'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run',
+                'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+            )
+            foreach ($key in $runKeys) {
+                $props = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+                if ($props) {
+                    foreach ($property in $props.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' }) {
+                        $results += Add-FileIndicator 'Autostart' $property.Name ([string]$property.Value)
+                    }
+                }
+            }
+            Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.State -ne 'Disabled' } | ForEach-Object {
+                $task = $_
+                foreach ($action in $task.Actions) {
+                    $results += Add-FileIndicator 'Geplante Aufgabe' ($task.TaskPath + $task.TaskName) ($action.Execute + ' ' + $action.Arguments)
+                }
+            }
+            $results | Select-Object -First 120 | ConvertTo-Json -Depth 4 -Compress
+            """,
+            TimeSpan.FromSeconds(90));
+
+        if (items.Count == 0)
+        {
+            Add(report, "Signaturen und Hashes", Severity.Ok,
+                "Keine auffälligen signierten/unsignierten Persistenzdateien gefunden.",
+                "Keine Maßnahme erforderlich.",
+                "Geprüft: Dienste, Run-Autostarts und geplante Aufgaben. Hashes werden bei Auffälligkeiten ausgegeben.");
+            return;
+        }
+
+        Add(report, "Signaturen und Hashes", Severity.Warnung,
+            $"{items.Count} auffällige Persistenzdateien mit Hashwert gefunden.",
+            "SHA256, Signatur und Pfad in Datto EDR oder manuell prüfen.",
+            Truncate(string.Join("; ", items.Select(item => $"{item.Source} {item.Name}: {item.Reason}, Signatur={item.SignatureStatus}, SHA256={item.Sha256}, {item.Path}")), 1100));
+    }
+
     private async Task CheckAutostartsAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
     {
         progress?.Report(new ScanProgress(percent, "Autostarts werden geprüft..."));
@@ -799,13 +1017,138 @@ public sealed class EndpointSecurityScanner
             Truncate(string.Join("; ", entries.Select(entry => $"{entry.Location}\\{entry.Name}: {entry.Value}")), 1000));
     }
 
+    private async Task CheckRecentInstalledProgramsAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
+    {
+        progress?.Report(new ScanProgress(percent, "Kürzlich installierte Programme werden geprüft..."));
+        var programs = await _powerShell.RunJsonArrayAsync<ProgramInstallInfo>(
+            """
+            $ProgressPreference='SilentlyContinue'
+            $start = (Get-Date).AddDays(-30)
+            $paths = @(
+                'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+            )
+            $items = @()
+            foreach ($path in $paths) {
+                Get-ItemProperty -Path $path -ErrorAction SilentlyContinue |
+                    Where-Object { $_.DisplayName } |
+                    ForEach-Object {
+                        $installDate = $null
+                        if ($_.InstallDate -match '^\d{8}$') {
+                            try { $installDate = [datetime]::ParseExact($_.InstallDate, 'yyyyMMdd', $null).ToString('s') } catch {}
+                        }
+                        elseif ($_.InstallDate) {
+                            try { $installDate = ([datetime]$_.InstallDate).ToString('s') } catch {}
+                        }
+                        if ($installDate -and ([datetime]$installDate) -ge $start) {
+                            $items += [pscustomobject]@{
+                                Name=$_.DisplayName
+                                Publisher=$_.Publisher
+                                InstallDate=$installDate
+                                Version=$_.DisplayVersion
+                                Location=$_.InstallLocation
+                            }
+                        }
+                    }
+            }
+            $items | Sort-Object InstallDate -Descending | Select-Object -First 80 | ConvertTo-Json -Depth 4 -Compress
+            """,
+            TimeSpan.FromSeconds(45));
+
+        if (programs.Count == 0)
+        {
+            Add(report, "Kürzlich installierte Programme", Severity.Ok,
+                "Keine installierten Programme mit Installationsdatum der letzten 30 Tage gefunden.",
+                "Keine Maßnahme erforderlich.",
+                "Uninstall-Registry wurde geprüft.");
+            return;
+        }
+
+        var suspiciousPatterns = new[] { "remote", "vnc", "anydesk", "teamviewer", "rustdesk", "screenconnect", "connectwise", "vpn", "proxy", "miner", "optimizer", "driver booster", "supremo", "aeroadmin", "ultraviewer", "dwagent", "meshcentral", "radmin", "parsec" };
+        var suspicious = programs.Where(program => ContainsAny($"{program.Name} {program.Publisher} {program.Location}", suspiciousPatterns)).ToList();
+        var severity = suspicious.Count > 0 || programs.Count > 10 ? Severity.Warnung : Severity.Ok;
+        Add(report, "Kürzlich installierte Programme", severity,
+            severity == Severity.Ok ? $"{programs.Count} kürzlich installierte Programme wurden dokumentiert." : "Kürzlich installierte Programme enthalten prüfenswerte Einträge.",
+            severity == Severity.Ok ? "Bei Incident-Verdacht Installationsdatum mit Benutzeraktivität abgleichen." : "Programme auf Legitimität prüfen und mit Datto RMM/EDR Timeline korrelieren.",
+            Truncate(string.Join("; ", (suspicious.Count > 0 ? suspicious : programs.Take(15)).Select(program => $"{program.InstallDate}: {program.Name} {program.Version} ({program.Publisher})")), 1000));
+    }
+
+    private async Task CheckBrowserExtensionsAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
+    {
+        progress?.Report(new ScanProgress(percent, "Browser-Erweiterungen werden geprüft..."));
+        var extensions = await _powerShell.RunJsonArrayAsync<BrowserExtensionInfo>(
+            """
+            $ProgressPreference='SilentlyContinue'
+            $items = @()
+            $roots = @(
+                @{Browser='Chrome'; Path="$env:LOCALAPPDATA\Google\Chrome\User Data"},
+                @{Browser='Edge'; Path="$env:LOCALAPPDATA\Microsoft\Edge\User Data"}
+            )
+            foreach ($root in $roots) {
+                if (-not (Test-Path -LiteralPath $root.Path)) { continue }
+                Get-ChildItem -LiteralPath $root.Path -Directory -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -match '^Default$|^Profile \d+$' } |
+                    ForEach-Object {
+                        $profile = $_.Name
+                        $extensionRoot = Join-Path $_.FullName 'Extensions'
+                        if (Test-Path -LiteralPath $extensionRoot) {
+                            Get-ChildItem -LiteralPath $extensionRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                                $id = $_.Name
+                                $versionDir = Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                                if ($versionDir) {
+                                    $manifest = Join-Path $versionDir.FullName 'manifest.json'
+                                    $name = $id
+                                    $version = $versionDir.Name
+                                    if (Test-Path -LiteralPath $manifest) {
+                                        try {
+                                            $json = Get-Content -LiteralPath $manifest -Raw -ErrorAction Stop | ConvertFrom-Json
+                                            if ($json.name) { $name = [string]$json.name }
+                                            if ($json.version) { $version = [string]$json.version }
+                                        } catch {}
+                                    }
+                                    $items += [pscustomobject]@{
+                                        Browser=$root.Browser
+                                        Profile=$profile
+                                        Id=$id
+                                        Name=$name
+                                        Version=$version
+                                        Path=$versionDir.FullName
+                                    }
+                                }
+                            }
+                        }
+                    }
+            }
+            $items | Select-Object -First 120 | ConvertTo-Json -Depth 4 -Compress
+            """,
+            TimeSpan.FromSeconds(50));
+
+        if (extensions.Count == 0)
+        {
+            Add(report, "Browser-Erweiterungen", Severity.Ok,
+                "Keine Chrome- oder Edge-Erweiterungen gefunden.",
+                "Keine Maßnahme erforderlich.",
+                "Geprüft: lokale Chrome- und Edge-Profile.");
+            return;
+        }
+
+        var suspiciousPatterns = new[] { "remote", "proxy", "vpn", "coupon", "search", "download", "password", "crypto", "wallet", "adblock" };
+        var suspicious = extensions.Where(extension => ContainsAny($"{extension.Name} {extension.Id}", suspiciousPatterns)).ToList();
+        var severity = suspicious.Count > 0 ? Severity.Warnung : Severity.Ok;
+        Add(report, "Browser-Erweiterungen", severity,
+            severity == Severity.Ok ? $"{extensions.Count} Browser-Erweiterungen wurden dokumentiert." : "Prüfenswerte Browser-Erweiterungen gefunden.",
+            severity == Severity.Ok ? "Bei Verdacht Erweiterungen mit Benutzer und Browser-Sync abgleichen." : "Erweiterungen auf Legitimität prüfen und unnötige Erweiterungen entfernen lassen.",
+            Truncate(string.Join("; ", (suspicious.Count > 0 ? suspicious : extensions.Take(20)).Select(extension => $"{extension.Browser}/{extension.Profile}: {extension.Name} ({extension.Id})")), 1000));
+    }
+
     private async Task CheckRemoteToolsAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
     {
         progress?.Report(new ScanProgress(percent, "Fernwartungstools werden geprüft..."));
         var tools = await _powerShell.RunJsonArrayAsync<RemoteToolInfo>(
             """
             $ProgressPreference='SilentlyContinue'
-            $patterns = @('AnyDesk','TeamViewer','RustDesk','Chrome Remote Desktop','ChromeRemoteDesktop','ScreenConnect','ConnectWise Control','ConnectWiseControl')
+            $patterns = @('AnyDesk','TeamViewer','RustDesk','Chrome Remote Desktop','ChromeRemoteDesktop','ScreenConnect','ConnectWise Control','ConnectWiseControl','Splashtop','Supremo','AeroAdmin','UltraViewer','MeshCentral','DWAgent','VNC','TightVNC','RealVNC','UltraVNC','Radmin','Remote Utilities','RemoteUtilities','Parsec','LogMeIn','GoToAssist')
             $items = @()
             $paths = @(
                 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -840,7 +1183,7 @@ public sealed class EndpointSecurityScanner
             Add(report, "Fernwartungstools", Severity.Ok,
                 "Keine der geprüften Fernwartungstools gefunden.",
                 "Keine Maßnahme erforderlich.",
-                "Geprüft: AnyDesk, TeamViewer, RustDesk, Chrome Remote Desktop, ScreenConnect/ConnectWise Control.");
+                "Geprüft: AnyDesk, TeamViewer, RustDesk, Chrome Remote Desktop, ScreenConnect/ConnectWise Control, Splashtop, Supremo, AeroAdmin, UltraViewer, MeshCentral, DWAgent, VNC, Radmin, Remote Utilities, Parsec, LogMeIn und GoToAssist.");
             return;
         }
 
@@ -956,6 +1299,54 @@ public sealed class EndpointSecurityScanner
             $"{systemVolume.MountPoint}: {systemVolume.VolumeStatus}, Schutz: {systemVolume.ProtectionStatus}");
     }
 
+    private async Task CheckChangeTimelineAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
+    {
+        progress?.Report(new ScanProgress(percent, "Änderungs-Timeline wird erstellt..."));
+        var events = await _powerShell.RunJsonArrayAsync<TimelineInfo>(
+            """
+            $ProgressPreference='SilentlyContinue'
+            $start = (Get-Date).AddDays(-14)
+            $items = @()
+            Get-WinEvent -FilterHashtable @{LogName='System'; Id=7045; StartTime=$start} -ErrorAction SilentlyContinue |
+                Select-Object -First 10 | ForEach-Object {
+                    $items += [pscustomobject]@{Time=$_.TimeCreated.ToString('s'); Type='Dienst installiert'; Details=($_.Message -replace "`r|`n",' ')}
+                }
+            Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4732,4698; StartTime=$start} -ErrorAction SilentlyContinue |
+                Select-Object -First 20 | ForEach-Object {
+                    $items += [pscustomobject]@{Time=$_.TimeCreated.ToString('s'); Type=('Security Event ' + $_.Id); Details=($_.Message -replace "`r|`n",' ')}
+                }
+            $paths = @(
+                'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+            )
+            foreach ($path in $paths) {
+                Get-ItemProperty -Path $path -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.InstallDate -match '^\d{8}$' } | ForEach-Object {
+                    try { $date = [datetime]::ParseExact($_.InstallDate, 'yyyyMMdd', $null) } catch { $date = $null }
+                    if ($date -and $date -ge $start) {
+                        $items += [pscustomobject]@{Time=$date.ToString('s'); Type='Programm installiert'; Details=$_.DisplayName}
+                    }
+                }
+            }
+            $items | Sort-Object Time -Descending | Select-Object -First 40 | ConvertTo-Json -Depth 4 -Compress
+            """,
+            TimeSpan.FromSeconds(60));
+
+        if (events.Count == 0)
+        {
+            Add(report, "Änderungs-Timeline", Severity.Ok,
+                "Keine relevanten Systemänderungen der letzten 14 Tage gefunden.",
+                "Keine Maßnahme erforderlich.",
+                "Geprüft: Dienstinstallationen, Benutzer-/Gruppen-/Task-Events und Installationsdaten.");
+            return;
+        }
+
+        Add(report, "Änderungs-Timeline", Severity.Warnung,
+            $"{events.Count} relevante Änderungen der letzten 14 Tage gefunden.",
+            "Zeitpunkte mit Benutzeraktivität, Datto RMM Aktionen und EDR Timeline abgleichen.",
+            Truncate(string.Join("; ", events.Select(item => $"{item.Time}: {item.Type} - {item.Details}")), 1100));
+    }
+
     private async Task CheckServiceInstallEventsAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
     {
         progress?.Report(new ScanProgress(percent, "Neue Dienstinstallationen werden geprüft..."));
@@ -985,6 +1376,40 @@ public sealed class EndpointSecurityScanner
         Add(report, "Neue Dienstinstallationen", events.Count > 0 ? Severity.Warnung : Severity.Ok,
             events.Count > 0 ? $"{events.Count} neue Dienstinstallationen in den letzten 14 Tagen gefunden." : "Keine neuen Dienstinstallationen in den letzten 14 Tagen gefunden.",
             events.Count > 0 ? "Neue Dienste mit Installationszeitpunkt, Pfad und Datto RMM/EDR-Aktivitäten abgleichen." : "Keine Maßnahme erforderlich.",
+            string.Join("; ", events.Samples ?? Array.Empty<string>()));
+    }
+
+    private async Task CheckEventLogClearingAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
+    {
+        progress?.Report(new ScanProgress(percent, "Eventlog-Löschspuren werden geprüft..."));
+        var events = await _powerShell.RunJsonObjectAsync<EventCountInfo>(
+            """
+            $ProgressPreference='SilentlyContinue'
+            $start = (Get-Date).AddDays(-14)
+            $items = @()
+            Get-WinEvent -FilterHashtable @{LogName='Security'; Id=1102; StartTime=$start} -ErrorAction SilentlyContinue | ForEach-Object {
+                $items += $_.TimeCreated.ToString('s') + ' - Security Log gelöscht (Event 1102)'
+            }
+            Get-WinEvent -FilterHashtable @{LogName='System'; Id=104; StartTime=$start} -ErrorAction SilentlyContinue | ForEach-Object {
+                $msg = $_.Message -replace "`r|`n",' '
+                $items += $_.TimeCreated.ToString('s') + ' - Eventlog gelöscht (Event 104) - ' + $msg
+            }
+            [pscustomobject]@{Count=$items.Count; Samples=($items | Select-Object -First 10)} | ConvertTo-Json -Depth 4 -Compress
+            """,
+            TimeSpan.FromSeconds(45));
+
+        if (events is null)
+        {
+            Add(report, "Eventlog-Löschspuren", Severity.Warnung,
+                "Eventlog-Löschspuren konnten nicht geprüft werden.",
+                "Security- und System-Eventlog manuell auf Event 1102 und 104 prüfen.",
+                "Keine Ereignisdaten erhalten.");
+            return;
+        }
+
+        Add(report, "Eventlog-Löschspuren", events.Count > 0 ? Severity.Kritisch : Severity.Ok,
+            events.Count > 0 ? "Hinweise auf gelöschte Windows Ereignisprotokolle gefunden." : "Keine Eventlog-Löschspuren der letzten 14 Tage gefunden.",
+            events.Count > 0 ? "Sofort mit Datto EDR Timeline korrelieren. Log-Löschung ist ein starkes Angriffssignal." : "Keine Maßnahme erforderlich.",
             string.Join("; ", events.Samples ?? Array.Empty<string>()));
     }
 
@@ -1040,6 +1465,70 @@ public sealed class EndpointSecurityScanner
             Truncate(string.Join("; ", indicators.Select(indicator => $"{indicator.Indicator}: {indicator.Details}")), 1000));
     }
 
+    private async Task CheckRecentSuspiciousFilesAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
+    {
+        progress?.Report(new ScanProgress(percent, "Verdächtige neue Dateien werden geprüft..."));
+        var files = await _powerShell.RunJsonArrayAsync<FileIndicatorInfo>(
+            """
+            $ProgressPreference='SilentlyContinue'
+            $start = (Get-Date).AddDays(-7)
+            $roots = @(
+                $env:TEMP,
+                $env:APPDATA,
+                $env:LOCALAPPDATA,
+                $env:ProgramData,
+                "$env:PUBLIC\Desktop",
+                "$env:USERPROFILE\Desktop",
+                "$env:USERPROFILE\Downloads",
+                "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup",
+                "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Startup"
+            ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+            $extensions = '.exe','.dll','.ps1','.vbs','.vbe','.js','.jse','.bat','.cmd','.scr','.hta','.lnk'
+            $items = @()
+            foreach ($root in $roots) {
+                Get-ChildItem -LiteralPath $root -File -Recurse -Depth 3 -ErrorAction SilentlyContinue |
+                    Where-Object { $_.LastWriteTime -ge $start -and $extensions -contains $_.Extension.ToLowerInvariant() } |
+                    Select-Object -First 80 |
+                    ForEach-Object {
+                        $sigStatus = $null
+                        $sha = $null
+                        if ($_.Extension -in '.exe','.dll','.scr') {
+                            $sig = Get-AuthenticodeSignature -FilePath $_.FullName -ErrorAction SilentlyContinue
+                            if ($sig) { $sigStatus = $sig.Status.ToString() }
+                        }
+                        $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName -ErrorAction SilentlyContinue
+                        if ($hash) { $sha = $hash.Hash }
+                        $items += [pscustomobject]@{
+                            Source='Neue Datei'
+                            Name=$_.Name
+                            Path=$_.FullName
+                            SignatureStatus=$sigStatus
+                            Signer=$null
+                            Sha256=$sha
+                            Reason=('Geändert: ' + $_.LastWriteTime.ToString('s'))
+                        }
+                    }
+            }
+            $items | Sort-Object Path -Unique | Select-Object -First 120 | ConvertTo-Json -Depth 4 -Compress
+            """,
+            TimeSpan.FromSeconds(90));
+
+        if (files.Count == 0)
+        {
+            Add(report, "Verdächtige neue Dateien", Severity.Ok,
+                "Keine neuen ausführbaren oder skriptfähigen Dateien in typischen Risikopfaden gefunden.",
+                "Keine Maßnahme erforderlich.",
+                "Geprüft: Temp, AppData, ProgramData, Public, Desktop, Downloads und Startup-Ordner.");
+            return;
+        }
+
+        var critical = files.Any(file => file.Path?.Contains("\\Startup\\", StringComparison.OrdinalIgnoreCase) == true || file.Path?.Contains("\\Temp\\", StringComparison.OrdinalIgnoreCase) == true);
+        Add(report, "Verdächtige neue Dateien", critical ? Severity.Kritisch : Severity.Warnung,
+            $"{files.Count} neue ausführbare oder skriptfähige Dateien in Risikopfaden gefunden.",
+            "Dateien nach SHA256, Signatur, Herkunft und EDR-Timeline prüfen. Keine automatische Löschung durchführen.",
+            Truncate(string.Join("; ", files.Take(25).Select(file => $"{file.Reason}, Signatur={file.SignatureStatus}, SHA256={file.Sha256}, {file.Path}")), 1100));
+    }
+
     private async Task CheckFailedLoginsAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
     {
         progress?.Report(new ScanProgress(percent, "Fehlgeschlagene Logins werden geprüft..."));
@@ -1067,6 +1556,49 @@ public sealed class EndpointSecurityScanner
             severity == Severity.Ok ? "Keine fehlgeschlagenen Logins in den letzten 7 Tagen gefunden." : $"{failedLogins.Count} fehlgeschlagene Logins in den letzten 7 Tagen gefunden.",
             severity == Severity.Ok ? "Keine Maßnahme erforderlich." : "Ursache prüfen: falsche gespeicherte Kennwörter, Brute-Force-Versuche oder fehlerhafte Dienste.",
             string.Join("; ", failedLogins.Samples ?? Array.Empty<string>()));
+    }
+
+    private async Task CheckLolbinActivityAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
+    {
+        progress?.Report(new ScanProgress(percent, "LOLBins Aktivität wird geprüft..."));
+        var events = await _powerShell.RunJsonObjectAsync<EventCountInfo>(
+            """
+            $ProgressPreference='SilentlyContinue'
+            $start = (Get-Date).AddDays(-14)
+            $lolbins = 'rundll32|regsvr32|mshta|wscript|cscript|certutil|bitsadmin|wmic|schtasks|powershell|pwsh|installutil|msbuild|regasm|regsvcs'
+            $suspiciousArgs = 'http|https|javascript:|vbscript:|scrobj\.dll|urlcache|download|encodedcommand| frombase64string| -enc |/create|/sc onlogon|/sc minute'
+            $items = @()
+            Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4688; StartTime=$start} -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match $lolbins -and $_.Message -match $suspiciousArgs } |
+                Select-Object -First 15 |
+                ForEach-Object {
+                    $msg = $_.Message -replace "`r|`n",' '
+                    if ($msg.Length -gt 180) { $msg = $msg.Substring(0,180) + '...' }
+                    $items += $_.TimeCreated.ToString('s') + ' - Security 4688 - ' + $msg
+                }
+            Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-PowerShell/Operational'; Id=4103,4104; StartTime=$start} -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match $lolbins -and $_.Message -match $suspiciousArgs } |
+                Select-Object -First 15 |
+                ForEach-Object {
+                    $items += $_.TimeCreated.ToString('s') + ' - PowerShell Event ' + $_.Id
+                }
+            [pscustomobject]@{Count=$items.Count; Samples=($items | Select-Object -First 15)} | ConvertTo-Json -Depth 4 -Compress
+            """,
+            TimeSpan.FromSeconds(60));
+
+        if (events is null)
+        {
+            Add(report, "LOLBins Aktivität", Severity.Warnung,
+                "LOLBins Aktivität konnte nicht geprüft werden.",
+                "Security Event 4688 und PowerShell Logs manuell prüfen, falls Prozessüberwachung aktiv ist.",
+                "Keine Ereignisdaten erhalten.");
+            return;
+        }
+
+        Add(report, "LOLBins Aktivität", events.Count > 0 ? Severity.Kritisch : Severity.Ok,
+            events.Count > 0 ? "Verdächtige Nutzung von Windows-Bordmitteln gefunden." : "Keine verdächtige LOLBins Aktivität in den letzten 14 Tagen gefunden.",
+            events.Count > 0 ? "Befehle mit Datto EDR Prozessbaum korrelieren und betroffene Benutzer prüfen." : "Keine Maßnahme erforderlich.",
+            string.Join("; ", events.Samples ?? Array.Empty<string>()));
     }
 
     private async Task CheckPowerShellEventsAsync(SecurityReport report, IProgress<ScanProgress>? progress, int percent)
@@ -1214,6 +1746,17 @@ public sealed class EndpointSecurityScanner
         public string? PathName { get; set; }
     }
 
+    private sealed class DattoHealthInfo
+    {
+        public string? Type { get; set; }
+        public string? Name { get; set; }
+        public string? DisplayName { get; set; }
+        public string? Status { get; set; }
+        public string? Path { get; set; }
+        public string? LastWrite { get; set; }
+        public string? SignatureStatus { get; set; }
+    }
+
     private sealed class ProcessInfo
     {
         public string? ProcessName { get; set; }
@@ -1228,6 +1771,25 @@ public sealed class EndpointSecurityScanner
         public string? Path { get; set; }
         public string? SignatureStatus { get; set; }
         public string? Signer { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    private sealed class ProtectionFeatureInfo
+    {
+        public string? Name { get; set; }
+        public string? Status { get; set; }
+        public string? Severity { get; set; }
+        public string? Details { get; set; }
+    }
+
+    private sealed class FileIndicatorInfo
+    {
+        public string? Source { get; set; }
+        public string? Name { get; set; }
+        public string? Path { get; set; }
+        public string? SignatureStatus { get; set; }
+        public string? Signer { get; set; }
+        public string? Sha256 { get; set; }
         public string? Reason { get; set; }
     }
 
@@ -1333,6 +1895,25 @@ public sealed class EndpointSecurityScanner
         public string? Details { get; set; }
     }
 
+    private sealed class ProgramInstallInfo
+    {
+        public string? Name { get; set; }
+        public string? Publisher { get; set; }
+        public string? InstallDate { get; set; }
+        public string? Version { get; set; }
+        public string? Location { get; set; }
+    }
+
+    private sealed class BrowserExtensionInfo
+    {
+        public string? Browser { get; set; }
+        public string? Profile { get; set; }
+        public string? Id { get; set; }
+        public string? Name { get; set; }
+        public string? Version { get; set; }
+        public string? Path { get; set; }
+    }
+
     private sealed class PersistenceInfo
     {
         public string? Type { get; set; }
@@ -1358,6 +1939,13 @@ public sealed class EndpointSecurityScanner
     private sealed class RansomwareInfo
     {
         public string? Indicator { get; set; }
+        public string? Details { get; set; }
+    }
+
+    private sealed class TimelineInfo
+    {
+        public string? Time { get; set; }
+        public string? Type { get; set; }
         public string? Details { get; set; }
     }
 

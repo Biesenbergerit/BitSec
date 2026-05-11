@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
 using BiesenbergerIT.EndpointSicherheitscheck.Models;
@@ -56,6 +57,32 @@ public partial class MainWindow : Window
     private void ExportHtmlButton_Click(object sender, RoutedEventArgs e)
     {
         Export(report => ReportExporter.ExportHtml(report), "HTML Bericht wurde exportiert.");
+    }
+
+    private void OpenHtmlButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentReport is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var path = ReportExporter.ExportHtml(_currentReport);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = path,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"Der HTML Bericht konnte nicht geöffnet werden.\n\n{ex.Message}",
+                "Öffnen fehlgeschlagen",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
     }
 
     private void Export(Func<SecurityReport, string> exporter, string message)
@@ -125,6 +152,7 @@ public partial class MainWindow : Window
         ExportJsonButton.IsEnabled = enabled;
         ExportCsvButton.IsEnabled = enabled;
         ExportHtmlButton.IsEnabled = enabled;
+        OpenHtmlButton.IsEnabled = enabled;
     }
 
     private static Brush BrushFromResult(string? result)
